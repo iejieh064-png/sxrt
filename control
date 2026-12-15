@@ -1,0 +1,9 @@
+Package: com.sxrt.menu
+Name: sxrt
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: sxrt menu
+Maintainer: iejieh064-png
+Author: iejieh064-png
+Section: Tweaks
+Depends: mobilesubstrate

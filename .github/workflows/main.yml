@@ -10,53 +10,77 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install ldid
-        run: brew install ldid
-
-      - name: Setup Theos
+      - name: Compile sxrt.dylib
         run: |
-          set -eux
-          export THEOS="$HOME/theos"
-          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
-          echo "$THEOS/bin" >> "$GITHUB_PATH"
-          rm -rf "$THEOS"
-          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
-          rm -rf "$THEOS/sdks"
-          git clone --depth 1 https://github.com/theos/sdks.git "$THEOS/sdks"
-          ls -la "$THEOS/sdks"
+          set -euxo pipefail
 
-      - name: Prepare files
+          MAIN_SRC="k.mm"
+          if grep -qE '%hook|%ctor|%group|%end|%orig' k.mm 2>/dev/null; then
+            git clone --depth 1 https://github.com/theos/logos.git "$HOME/logos"
+            perl "$HOME/logos/bin/logos.pl" k.mm > k_logos.mm
+            MAIN_SRC="k_logos.mm"
+          fi
+
+          if [ ! -f substrate.h ] && grep -Rqs "substrate.h" .; then
+            cat << 'EOF' > substrate.h
+          #pragma once
+          #include <objc/runtime.h>
+          #ifdef __cplusplus
+          extern "C" {
+          #endif
+          typedef void *MSImageRef;
+          void *MSGetImageByName(const char *file);
+          void *MSFindSymbol(void *image, const char *name);
+          void MSHookFunction(void *symbol, void *replace, void **result);
+          void MSHookMessageEx(Class _class, SEL sel, IMP imp, IMP *result);
+          #ifdef __cplusplus
+          }
+          #endif
+          EOF
+          fi
+
+          SRC_FILES="$MAIN_SRC"
+          while IFS= read -r f; do
+            [ "$f" = "k.mm" ] && continue
+            [ "$f" = "k_logos.mm" ] && continue
+            SRC_FILES="$SRC_FILES $f"
+          done < <(find . -maxdepth 3 -type f \( -name '*.cpp' -o -name '*.mm' -o -name '*.m' -o -name '*.c' \) ! -path './.git/*' ! -path './k.mm' ! -path './k_logos.mm')
+
+          EXTRA_LIBS=$(find . -maxdepth 3 -type f \( -name '*.a' -o -name '*.dylib' \) ! -name 'sxrt.dylib' ! -path './.git/*' | tr '\n' ' ')
+          INC_FLAGS=$(find . -maxdepth 3 -type d ! -path './.git*' | sed 's/^/-I/' | tr '\n' ' ')
+
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos clang++ \
+            -arch arm64 -arch arm64e \
+            -miphoneos-version-min=14.0 \
+            -isysroot "$SDK" \
+            -dynamiclib \
+            -fobjc-arc \
+            -std=c++17 \
+            -I. $INC_FLAGS \
+            -framework Foundation \
+            -framework UIKit \
+            -Wl,-undefined,dynamic_lookup \
+            $SRC_FILES $EXTRA_LIBS \
+            -o sxrt.dylib 2>&1 | tee build.log
+
+          brew install ldid || true
+          if command -v ldid >/dev/null 2>&1; then
+            ldid -S sxrt.dylib
+          else
+            codesign --force --sign - sxrt.dylib
+          fi
+          file sxrt.dylib
+          ls -lh sxrt.dylib
+
+      - name: Package
+        if: always()
         run: |
-          set -eux
-          cat << 'EOF' > Makefile
-          ARCHS = arm64
-          TARGET = iphone:clang:latest:14.0
-          INSTALL_TARGET_PROCESSES = COD
-
-          include $(THEOS)/makefiles/common.mk
-
-          TWEAK_NAME = sxrt
-          sxrt_FILES = k.mm CheatState.cpp
-          sxrt_CFLAGS = -fobjc-arc -std=c++17 -I.
-          sxrt_CXXFLAGS = -std=c++17 -I.
-          sxrt_FRAMEWORKS = UIKit Foundation
-
-          include $(THEOS_MAKE_PATH)/tweak.mk
-          EOF
-
-          cat << 'EOF' > control
-          Package: com.sxrt.menu
-          Name: sxrt
-          Version: 1.0.0
-          Architecture: iphoneos-arm64
-          Description: sxrt menu
-          Maintainer: iejieh064-png
-          Author: iejieh064-png
-          Section: Tweaks
-          Depends: mobilesubstrate
-          EOF
-
-          cat << 'EOF' > sxrt.plist
+          mkdir -p out
+          cp -v sxrt.dylib out/ 2>/dev/null || true
+          cp -v sxrt.lua out/ 2>/dev/null || true
+          cp -v build.log out/ 2>/dev/null || true
+          cat << 'EOF' > out/sxrt.plist
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -71,19 +95,6 @@ jobs:
           </dict>
           </plist>
           EOF
-
-      - name: Build
-        run: |
-          set -eux
-          make clean
-          make package FINALPACKAGE=1
-
-      - name: Collect outputs
-        if: always()
-        run: |
-          mkdir -p out
-          find .theos/obj -name "*.dylib" -exec cp -v {} out/ \; || true
-          find packages -name "*.deb" -exec cp -v {} out/ \; || true
           ls -la out
 
       - name: Upload

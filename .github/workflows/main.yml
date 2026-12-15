@@ -20,7 +20,7 @@ jobs:
           set -eux
           sudo curl -L "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64" -o /usr/local/bin/ldid
           sudo chmod +x /usr/local/bin/ldid
-          /usr/local/bin/ldid -v
+          test -x /usr/local/bin/ldid
 
       - name: Setup Theos
         run: |
@@ -46,7 +46,7 @@ jobs:
 
           TWEAK_NAME = sxrt
           sxrt_FILES = k.xm CheatState.cpp
-          sxrt_CFLAGS = -fobjc-arc -I.
+          sxrt_CFLAGS = -fobjc-arc -std=c++17 -I.
           sxrt_CXXFLAGS = -std=c++17 -I.
           sxrt_FRAMEWORKS = UIKit Foundation
 
@@ -87,11 +87,17 @@ jobs:
           make clean
           make package FINALPACKAGE=1
 
+      - name: Collect outputs
+        if: always()
+        run: |
+          mkdir -p out
+          find .theos/obj -name "*.dylib" -exec cp -v {} out/ \; || true
+          find packages -name "*.deb" -exec cp -v {} out/ \; || true
+          ls -la out
+
       - name: Upload
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sxrt-build
-          path: |
-            .theos/obj/sxrt.dylib
-            packages/*.deb
+          path: out/

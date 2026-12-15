@@ -6,21 +6,12 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y make git perl curl xz-utils unzip clang lld libtinfo5
-
       - name: Install ldid
-        run: |
-          set -eux
-          sudo curl -L "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64" -o /usr/local/bin/ldid
-          sudo chmod +x /usr/local/bin/ldid
-          test -x /usr/local/bin/ldid
+        run: brew install ldid
 
       - name: Setup Theos
         run: |
@@ -30,14 +21,13 @@ jobs:
           echo "$THEOS/bin" >> "$GITHUB_PATH"
           rm -rf "$THEOS"
           git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
-          mkdir -p "$THEOS/sdks"
+          rm -rf "$THEOS/sdks"
           git clone --depth 1 https://github.com/theos/sdks.git "$THEOS/sdks"
           ls -la "$THEOS/sdks"
 
       - name: Prepare files
         run: |
           set -eux
-          cp k.mm k.xm
           cat << 'EOF' > Makefile
           ARCHS = arm64
           TARGET = iphone:clang:latest:14.0
@@ -46,7 +36,7 @@ jobs:
           include $(THEOS)/makefiles/common.mk
 
           TWEAK_NAME = sxrt
-          sxrt_FILES = k.xm CheatState.cpp
+          sxrt_FILES = k.mm CheatState.cpp
           sxrt_CFLAGS = -fobjc-arc -std=c++17 -I.
           sxrt_CXXFLAGS = -std=c++17 -I.
           sxrt_FRAMEWORKS = UIKit Foundation
@@ -85,7 +75,6 @@ jobs:
       - name: Build
         run: |
           set -eux
-          export PATH="$THEOS/vendor/dm.pl:$PATH"
           make clean
           make package FINALPACKAGE=1
 

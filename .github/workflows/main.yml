@@ -10,19 +10,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Theos
-        uses: Randomblock1/theos-action@v1
-        with:
-          theos-dir: theos
-          theos-src: https://github.com/theos/theos
-          theos-sdks: https://github.com/theos/sdks
-          theos-sdks-branch: master
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make git perl curl xz-utils unzip clang lld libtinfo5
 
       - name: Install ldid
         run: |
           set -eux
           sudo curl -L "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64" -o /usr/local/bin/ldid
           sudo chmod +x /usr/local/bin/ldid
+          test -x /usr/local/bin/ldid
+
+      - name: Setup Theos
+        run: |
+          set -eux
+          export THEOS="$HOME/theos"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          rm -rf "$THEOS"
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          mkdir -p "$THEOS/sdks"
+          git clone --depth 1 https://github.com/theos/sdks.git "$THEOS/sdks"
+          ls -la "$THEOS/sdks"
 
       - name: Prepare files
         run: |

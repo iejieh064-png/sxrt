@@ -1,4 +1,4 @@
-name: Build sxrt.dylib
+name: Build sxrt
 on:
   push:
     branches: [ main ]
@@ -6,29 +6,39 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Prepare Theos
-        uses: Randomblock1/theos-action@v1
-        with:
-          theos-dir: theos
-          theos-src: https://github.com/theos/theos
-          theos-sdks: https://github.com/theos/sdks
-          theos-sdks-branch: master
-
-      - name: Generate Theos files
+      - name: Install deps
         run: |
+          sudo apt-get update
+          sudo apt-get install -y make git perl curl xz-utils unzip clang lld ldid libtinfo5
+
+      - name: Setup Theos
+        run: |
+          set -eux
+          export THEOS="$HOME/theos"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          rm -rf "$THEOS"
+          git clone --depth 1 https://github.com/theos/theos.git "$THEOS"
+          rm -rf "$THEOS/sdks"
+          git clone --depth 1 https://github.com/theos/sdks.git "$THEOS/sdks"
+
+      - name: Prepare files
+        run: |
+          set -eux
+          cp k.mm k.xm
           cat << 'EOF' > Makefile
-          ARCHS = arm64 arm64e
+          ARCHS = arm64
           TARGET = iphone:clang:latest:14.0
           INSTALL_TARGET_PROCESSES = COD
 
           include $(THEOS)/makefiles/common.mk
 
           TWEAK_NAME = sxrt
-          sxrt_FILES = k.mm CheatState.cpp
+          sxrt_FILES = k.xm CheatState.cpp
           sxrt_CFLAGS = -fobjc-arc -I.
           sxrt_CXXFLAGS = -std=c++17 -I.
           sxrt_FRAMEWORKS = UIKit Foundation
@@ -65,14 +75,16 @@ jobs:
           EOF
 
       - name: Build
-        run: make package FINALPACKAGE=1
-        env:
-          THEOS: ${{ github.workspace }}/theos
+        run: |
+          set -eux
+          make clean
+          make package FINALPACKAGE=1
 
-      - name: Upload artifact
+      - name: Upload
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sxrt-build
           path: |
-            .theos/obj/**/*.dylib
+            .theos/obj/sxrt.dylib
             packages/*.deb

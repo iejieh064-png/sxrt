@@ -13,7 +13,14 @@ jobs:
       - name: Install deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y make git perl curl xz-utils unzip clang lld ldid libtinfo5
+          sudo apt-get install -y make git perl curl xz-utils unzip clang lld libtinfo5
+
+      - name: Install ldid
+        run: |
+          set -eux
+          sudo curl -L "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64" -o /usr/local/bin/ldid
+          sudo chmod +x /usr/local/bin/ldid
+          /usr/local/bin/ldid -v
 
       - name: Setup Theos
         run: |

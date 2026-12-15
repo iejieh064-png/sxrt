@@ -10,23 +10,70 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Generate Theos files
+        run: |
+          cat << 'EOF' > Makefile
+          ARCHS = arm64 arm64e
+          TARGET = iphone:clang:latest:14.0
+          INSTALL_TARGET_PROCESSES = COD
+
+          include $(THEOS)/makefiles/common.mk
+
+          TWEAK_NAME = sxrt
+          sxrt_FILES = k.mm CheatState.cpp
+          sxrt_CFLAGS = -fobjc-arc -I.
+          sxrt_CXXFLAGS = -std=c++17 -I.
+          sxrt_FRAMEWORKS = UIKit Foundation
+
+          include $(THEOS_MAKE_PATH)/tweak.mk
+          EOF
+
+          cat << 'EOF' > control
+          Package: com.sxrt.menu
+          Name: sxrt
+          Version: 1.0.0
+          Architecture: iphoneos-arm64
+          Description: sxrt menu
+          Maintainer: iejieh064-png
+          Author: iejieh064-png
+          Section: Tweaks
+          Depends: mobilesubstrate
+          EOF
+
+          cat << 'EOF' > sxrt.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>Filter</key>
+            <dict>
+              <key>Bundles</key>
+              <array>
+                <string>com.activision.callofduty.shooter</string>
+              </array>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
       - name: Setup Theos
         run: |
           brew install ldid
           export THEOS=$HOME/theos
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+          echo "$THEOS/bin" >> $GITHUB_PATH
           git clone --recursive --depth 1 https://github.com/theos/theos.git $THEOS
-          git clone --depth 1 https://github.com/theos/sdks.git $HOME/sdks
-          mkdir -p $THEOS/sdks
-          cp -r $HOME/sdks/*.sdk $THEOS/sdks/
+          rm -rf $THEOS/sdks
+          git clone --recursive --depth 1 https://github.com/theos/sdks.git $THEOS/sdks
 
       - name: Build
         run: |
-          export THEOS=$HOME/theos
-          export PATH=$THEOS/bin:$PATH
-          make FINALPACKAGE=1
+          make package FINALPACKAGE=1
 
-      - name: Upload dylib
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sxrt-dylib
-          path: .theos/obj/sxrt.dylib
+          name: sxrt-build
+          path: |
+            .theos/obj/**/*.dylib
+            packages/*.deb

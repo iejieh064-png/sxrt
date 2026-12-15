@@ -84,6 +84,7 @@ jobs:
       - name: Build
         run: |
           set -eux
+          export PATH="$THEOS/vendor/dm.pl:$PATH"
           make clean
           make package FINALPACKAGE=1
 

@@ -10,19 +10,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show source headers
-        run: |
-          echo "=== k.mm (first 80 lines) ==="
-          head -n 80 k.mm
-          echo "=== CheatState.hpp ==="
-          cat CheatState.hpp
-
-      - name: Compile sxrt.dylib
+      - name: Compile
         run: |
           set -euxo pipefail
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          MAIN=k.mm
 
+          cat << 'EOF' > substrate.h
+          #pragma once
+          #include <objc/runtime.h>
+          #ifdef __cplusplus
+          extern "C" {
+          #endif
+          typedef void *MSImageRef;
+          void *MSGetImageByName(const char *file);
+          void *MSFindSymbol(void *image, const char *name);
+          void MSHookFunction(void *symbol, void *replace, void **result);
+          void MSHookMessageEx(Class _class, SEL sel, IMP imp, IMP *result);
+          #ifdef __cplusplus
+          }
+          #endif
+          EOF
+
+          MAIN=k.mm
           if grep -qE '%hook|%ctor|%group|%end|%orig' k.mm; then
             git clone --depth 1 https://github.com/theos/logos.git "$HOME/logos"
             perl "$HOME/logos/bin/logos.pl" k.mm > k_logos.mm
@@ -35,35 +44,32 @@ jobs:
             -isysroot "$SDK" \
             -dynamiclib \
             -fobjc-arc \
-            -fmodules \
             -std=c++17 \
             -I. \
             -framework Foundation \
             -framework UIKit \
             -Wl,-undefined,dynamic_lookup \
             "$MAIN" CheatState.cpp \
-            -o sxrt.dylib
+            -o sxrt.dylib 2>&1 | tee build.log
 
-          brew install ldid || true
-          if command -v ldid >/dev/null 2>&1; then
-            ldid -S sxrt.dylib
-          else
-            codesign --force --sign - sxrt.dylib
-          fi
+          codesign --force --sign - sxrt.dylib || true
           file sxrt.dylib
           ls -lh sxrt.dylib
 
-      - name: Collect
-        if: always()
+      - name: Error summary
+        if: failure()
         run: |
-          mkdir -p out
-          cp -v sxrt.dylib out/ 2>/dev/null || true
-          cp -v sxrt.lua out/ 2>/dev/null || true
-          ls -la out
+          echo "### Build Error" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 40 build.log >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sxrt-build
-          path: out/
+          path: |
+            sxrt.dylib
+            sxrt.lua
+            build.log

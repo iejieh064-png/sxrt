@@ -10,59 +10,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Show source headers
+        run: |
+          echo "=== k.mm (first 80 lines) ==="
+          head -n 80 k.mm
+          echo "=== CheatState.hpp ==="
+          cat CheatState.hpp
+
       - name: Compile sxrt.dylib
         run: |
           set -euxo pipefail
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          MAIN=k.mm
 
-          MAIN_SRC="k.mm"
-          if grep -qE '%hook|%ctor|%group|%end|%orig' k.mm 2>/dev/null; then
+          if grep -qE '%hook|%ctor|%group|%end|%orig' k.mm; then
             git clone --depth 1 https://github.com/theos/logos.git "$HOME/logos"
             perl "$HOME/logos/bin/logos.pl" k.mm > k_logos.mm
-            MAIN_SRC="k_logos.mm"
+            MAIN=k_logos.mm
           fi
 
-          if [ ! -f substrate.h ] && grep -Rqs "substrate.h" .; then
-            cat << 'EOF' > substrate.h
-          #pragma once
-          #include <objc/runtime.h>
-          #ifdef __cplusplus
-          extern "C" {
-          #endif
-          typedef void *MSImageRef;
-          void *MSGetImageByName(const char *file);
-          void *MSFindSymbol(void *image, const char *name);
-          void MSHookFunction(void *symbol, void *replace, void **result);
-          void MSHookMessageEx(Class _class, SEL sel, IMP imp, IMP *result);
-          #ifdef __cplusplus
-          }
-          #endif
-          EOF
-          fi
-
-          SRC_FILES="$MAIN_SRC"
-          while IFS= read -r f; do
-            [ "$f" = "k.mm" ] && continue
-            [ "$f" = "k_logos.mm" ] && continue
-            SRC_FILES="$SRC_FILES $f"
-          done < <(find . -maxdepth 3 -type f \( -name '*.cpp' -o -name '*.mm' -o -name '*.m' -o -name '*.c' \) ! -path './.git/*' ! -path './k.mm' ! -path './k_logos.mm')
-
-          EXTRA_LIBS=$(find . -maxdepth 3 -type f \( -name '*.a' -o -name '*.dylib' \) ! -name 'sxrt.dylib' ! -path './.git/*' | tr '\n' ' ')
-          INC_FLAGS=$(find . -maxdepth 3 -type d ! -path './.git*' | sed 's/^/-I/' | tr '\n' ' ')
-
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           xcrun --sdk iphoneos clang++ \
             -arch arm64 -arch arm64e \
             -miphoneos-version-min=14.0 \
             -isysroot "$SDK" \
             -dynamiclib \
             -fobjc-arc \
+            -fmodules \
             -std=c++17 \
-            -I. $INC_FLAGS \
+            -I. \
             -framework Foundation \
             -framework UIKit \
             -Wl,-undefined,dynamic_lookup \
-            $SRC_FILES $EXTRA_LIBS \
-            -o sxrt.dylib 2>&1 | tee build.log
+            "$MAIN" CheatState.cpp \
+            -o sxrt.dylib
 
           brew install ldid || true
           if command -v ldid >/dev/null 2>&1; then
@@ -73,28 +53,12 @@ jobs:
           file sxrt.dylib
           ls -lh sxrt.dylib
 
-      - name: Package
+      - name: Collect
         if: always()
         run: |
           mkdir -p out
           cp -v sxrt.dylib out/ 2>/dev/null || true
           cp -v sxrt.lua out/ 2>/dev/null || true
-          cp -v build.log out/ 2>/dev/null || true
-          cat << 'EOF' > out/sxrt.plist
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>Filter</key>
-            <dict>
-              <key>Bundles</key>
-              <array>
-                <string>com.activision.callofduty.shooter</string>
-              </array>
-            </dict>
-          </dict>
-          </plist>
-          EOF
           ls -la out
 
       - name: Upload
